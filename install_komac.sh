@@ -71,10 +71,28 @@ if [[ -n "${VERSION:-}" ]]; then
 	version="${VERSION#v}"
 	[[ "$version" != "nightly" ]] && version="v$version"
 else
-	version=$(
-		u=$(curl -fsSI -o /dev/null -w '%header{location}' https://github.com/$repo/releases/latest)
-		printf '%s' "${u##*/}"
-	)
+	release_pattern='^https://github\.com/([^/?#]+/[^/?#]+)/releases/tag/([^/?#]+)$'
+	release_url="https://github.com/$repo/releases/latest"
+
+	# One redirect normally identifies the tag. A repository move adds a hop.
+	for ((hop = 0; hop < 2; hop++)); do
+		release_url=$(curl -fsSI --globoff --proto '=https' -o /dev/null -w '%{redirect_url}' "$release_url")
+		if [[ -z "$release_url" || "$release_url" =~ $release_pattern ]]; then
+			break
+		fi
+	done
+
+	if [[ -n "$release_url" && ! "$release_url" =~ $release_pattern ]]; then
+		release_url=$(curl -fsSIL --globoff --proto '=https' -o /dev/null -w '%{url_effective}' "$release_url")
+	fi
+
+	if [[ "$release_url" =~ $release_pattern ]]; then
+		repo="${BASH_REMATCH[1]}"
+		version="${BASH_REMATCH[2]}"
+	else
+		log "Could not identify the latest release tag for $repo"
+		exit 1
+	fi
 fi
 
 asset_url="https://github.com/$repo/releases/download/$version/komac-${version#v}-$arch_norm-$target"
